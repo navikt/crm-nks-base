@@ -94,23 +94,45 @@ public without sharing class NKS_TestDataFactory {
         User thisUser = [SELECT Id FROM User WHERE Id = :UserInfo.getUserId()];
         List<MessagingSession> sessions = new List<MessagingSession>();
         System.runAs(thisUser) {
-            MessagingChannel msgChannel = new MessagingChannel(
-                MasterLabel = 'TestChannel',
-                DeveloperName = 'TestChannel',
-                IsActive = true,
-                MessageType = 'Text',
-                MessagingPlatformKey = 'TestChannel'
-            );
-            insert msgChannel;
+            List<MessagingChannel> channels = [
+                SELECT Id
+                FROM MessagingChannel
+                WHERE DeveloperName = 'TestChannel'
+                LIMIT 1
+            ];
+            MessagingChannel msgChannel;
+            if (channels.isEmpty()) {
+                msgChannel = new MessagingChannel(
+                    MasterLabel = 'TestChannel',
+                    DeveloperName = 'TestChannel',
+                    IsActive = true,
+                    MessageType = 'Text',
+                    MessagingPlatformKey = 'TestChannel'
+                );
+                insert msgChannel;
+            } else {
+                msgChannel = channels[0];
+            }
 
-            MessagingEndUser endUser = new MessagingEndUser(
-                Name = 'Test End User',
-                MessagingChannelId = msgChannel.Id,
-                MessageType = 'EmbeddedMessaging',
-                MessagingPlatformKey = 'TestChannel',
-                AccountId = accountId
-            );
-            insert endUser;
+            List<MessagingEndUser> endUsers = [
+                SELECT Id
+                FROM MessagingEndUser
+                WHERE MessagingChannelId = :msgChannel.Id AND AccountId = :accountId
+                LIMIT 1
+            ];
+            MessagingEndUser endUser;
+            if (endUsers.isEmpty()) {
+                endUser = new MessagingEndUser(
+                    Name = 'Test End User',
+                    MessagingChannelId = msgChannel.Id,
+                    MessageType = 'EmbeddedMessaging',
+                    MessagingPlatformKey = 'TestChannel' + String.valueOf(accountId),
+                    AccountId = accountId
+                );
+                insert endUser;
+            } else {
+                endUser = endUsers[0];
+            }
 
             for (Integer i = 0; i < amount; i++) {
                 sessions.add(
