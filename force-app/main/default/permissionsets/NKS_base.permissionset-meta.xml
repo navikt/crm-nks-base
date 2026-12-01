@@ -413,6 +413,10 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>NKS_SecurityWarning</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>NKS_SendNavTaskHandler</apexClass>
         <enabled>true</enabled>
     </classAccesses>
