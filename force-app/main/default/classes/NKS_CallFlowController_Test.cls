@@ -310,7 +310,7 @@ public class NKS_CallFlowController_Test {
     @IsTest
     static void testAuthenticationRequiresAnAccessibleCase() {
         try {
-            NKS_CallAuthenticationController.getCallAuthenticationStatus('500000000000001');
+            getAuthenticationStatus('500000000000001');
             Assert.fail('An unavailable case must not allow an authentication lookup.');
         } catch (AuraHandledException expected) {
             Assert.isNotNull(expected);
