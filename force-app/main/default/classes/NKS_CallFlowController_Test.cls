@@ -321,16 +321,14 @@ public class NKS_CallFlowController_Test {
     static void testAuthenticatedPuzzelFragment() {
         Case callCase = makeCallCase();
         List<String> authenticatedValues = new List<String>{
-            '"CASE123","authenticated":"true"',
-            '"CASE123", "authenticated" : "true"'
+            '"00000000001","authenticated":"true"',
+            '"00000000001", "authenticated" : "true"'
         };
 
         Test.startTest();
         for (String value : authenticatedValues) {
             setAuthenticationLog(value, TEST_SESSION_ID);
-            Map<String, Boolean> response = getAuthenticationStatus(callCase.Id);
-            Assert.isTrue(response.get('isAuthenticated'));
-            Assert.isFalse(response.get('shouldRetry'));
+            Assert.isTrue(getAuthenticationStatus(callCase.Id));
         }
         Test.stopTest();
     }
@@ -358,9 +356,7 @@ public class NKS_CallFlowController_Test {
         Test.startTest();
         for (String value : unverifiedValues) {
             setAuthenticationLog(value, TEST_SESSION_ID);
-            Map<String, Boolean> response = getAuthenticationStatus(callCase.Id);
-            Assert.isFalse(response.get('isAuthenticated'), 'Unexpected authentication for value: ' + value);
-            Assert.isTrue(response.get('shouldRetry'));
+            Assert.isFalse(getAuthenticationStatus(callCase.Id), 'Unexpected authentication for value: ' + value);
         }
         Test.stopTest();
     }
@@ -373,9 +369,7 @@ public class NKS_CallFlowController_Test {
         Test.startTest();
         for (String value : unverifiedValues) {
             setAuthenticationLog(value, TEST_SESSION_ID);
-            Map<String, Boolean> response = getAuthenticationStatus(callCase.Id);
-            Assert.isFalse(response.get('isAuthenticated'), 'Unexpected authentication for value: ' + value);
-            Assert.isTrue(response.get('shouldRetry'));
+            Assert.isFalse(getAuthenticationStatus(callCase.Id), 'Unexpected authentication for value: ' + value);
         }
         Test.stopTest();
     }
@@ -383,30 +377,53 @@ public class NKS_CallFlowController_Test {
     @IsTest
     static void testUnverifiedPersonBadgeSupportsCurrentAndNewPuzzelFormats() {
         Case callCase = makeCallCase();
-        List<String> unverifiedValues = new List<String>{
-            '00000000001',
-            '"00000000001","authenticated":"false"',
-            '"00000000001","authenticated":"error"'
-        };
+        List<String> unverifiedValues = new List<String>{ '00000000001', '"00000000001","authenticated":"false"' };
 
         Test.startTest();
         for (String value : unverifiedValues) {
             setAuthenticationLog(value, TEST_SESSION_ID);
-            Map<String, Boolean> response = getAuthenticationStatus(callCase.Id);
-            Assert.isFalse(response.get('isAuthenticated'));
-            Assert.isTrue(response.get('showUnverified'));
+            Assert.isFalse(getAuthenticationStatus(callCase.Id));
         }
         setAuthenticationLog('"00000000001","authenticated":"true"', TEST_SESSION_ID);
-        Map<String, Boolean> authenticated = getAuthenticationStatus(callCase.Id);
+        Boolean authenticated = getAuthenticationStatus(callCase.Id);
         Test.stopTest();
 
-        Assert.isTrue(authenticated.get('isAuthenticated'));
-        Assert.isFalse(authenticated.get('showUnverified'));
+        Assert.isTrue(authenticated);
         Assert.areEqual(0, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
     }
 
     @IsTest
-    static void testUnverifiedBadgeRequiresAnUnambiguousPersonLookup() {
+    static void testPuzzelErrorsAreLoggedAndDoNotAuthenticate() {
+        Case callCase = makeCallCase();
+        List<Object> logs = new List<Object>{
+            new Map<String, Object>{
+                'puzzel__SessionId__c' => TEST_SESSION_ID,
+                'puzzel__CaseId__c' => '"00000000001","authenticated":"error"'
+            }
+        };
+
+        Test.startTest();
+        for (String status : new List<String>{ 'error', 'false', 'true' }) {
+            if (status != 'error') {
+                logs.add(
+                    new Map<String, Object>{
+                        'puzzel__SessionId__c' => TEST_SESSION_ID,
+                        'puzzel__CaseId__c' => '"00000000001","authenticated":"' +
+                        status +
+                        '"'
+                    }
+                );
+            }
+            MOCK_ENQUIRY_LOG = JSON.serialize(logs);
+            Assert.isFalse(getAuthenticationStatus(callCase.Id));
+        }
+        Test.stopTest();
+
+        Assert.areEqual(3, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testUnverifiedBadgeSupportsAllUnauthenticatedLookups() {
         Case callCase = makeCallCase();
         List<String> otherValues = new List<String>{
             null,
@@ -423,27 +440,26 @@ public class NKS_CallFlowController_Test {
         Test.startTest();
         for (String value : otherValues) {
             setAuthenticationLog(value, TEST_SESSION_ID);
-            Assert.isFalse(getAuthenticationStatus(callCase.Id).get('showUnverified'));
+            Assert.isFalse(getAuthenticationStatus(callCase.Id));
         }
         setAuthenticationLog('00000000001', 'ANOTHER_SESSION');
-        Assert.isFalse(getAuthenticationStatus(callCase.Id).get('showUnverified'));
+        Assert.isFalse(getAuthenticationStatus(callCase.Id));
         Test.stopTest();
     }
 
     @IsTest
     static void testDelayedLogAndSessionIsolation() {
         Case callCase = makeCallCase();
-        setAuthenticationLog('"CASE123","authenticated":"true"', 'ANOTHER_SESSION');
+        setAuthenticationLog('"00000000001","authenticated":"true"', 'ANOTHER_SESSION');
 
         Test.startTest();
-        Map<String, Boolean> pending = getAuthenticationStatus(callCase.Id);
-        setAuthenticationLog('"CASE123","authenticated":"true"', TEST_SESSION_ID);
-        Map<String, Boolean> arrived = getAuthenticationStatus(callCase.Id);
+        Boolean pending = getAuthenticationStatus(callCase.Id);
+        setAuthenticationLog('"00000000001","authenticated":"true"', TEST_SESSION_ID);
+        Boolean arrived = getAuthenticationStatus(callCase.Id);
         Test.stopTest();
 
-        Assert.isFalse(pending.get('isAuthenticated'));
-        Assert.isTrue(pending.get('shouldRetry'));
-        Assert.isTrue(arrived.get('isAuthenticated'));
+        Assert.isFalse(pending);
+        Assert.isTrue(arrived);
     }
 
     @IsTest
@@ -455,47 +471,184 @@ public class NKS_CallFlowController_Test {
         Test.startTest();
         callCase.AccountId = null;
         update as system callCase;
-        Map<String, Boolean> noAccount = getAuthenticationStatus(callCase.Id);
+        Boolean noAccount = getAuthenticationStatus(callCase.Id);
         callCase.AccountId = accountId;
         callCase.Origin = 'Web';
         update as system callCase;
-        Map<String, Boolean> nonCall = getAuthenticationStatus(callCase.Id);
+        Boolean nonCall = getAuthenticationStatus(callCase.Id);
         callCase.Origin = 'Phone';
         callCase.NKS_Puzzel_Session_Id__c = null;
         update as system callCase;
-        Map<String, Boolean> noSession = getAuthenticationStatus(callCase.Id);
+        Boolean noSession = getAuthenticationStatus(callCase.Id);
         Test.stopTest();
 
-        Assert.isFalse(noAccount.get('isAuthenticated'));
-        Assert.isFalse(noAccount.get('shouldRetry'));
-        Assert.isFalse(noAccount.get('showUnverified'));
-        Assert.isFalse(nonCall.get('isAuthenticated'));
-        Assert.isFalse(nonCall.get('shouldRetry'));
-        Assert.isFalse(nonCall.get('showUnverified'));
-        Assert.isFalse(noSession.get('isAuthenticated'));
-        Assert.isFalse(noSession.get('shouldRetry'));
-        Assert.isFalse(noSession.get('showUnverified'));
+        Assert.isFalse(noAccount);
+        Assert.isFalse(nonCall);
+        Assert.isFalse(noSession);
     }
 
     @IsTest
-    static void testAmbiguousLogsDoNotAuthenticate() {
+    static void testMatchingAuthenticatedLogsAuthenticate() {
         Case callCase = makeCallCase();
-        setAuthenticationLog('"CASE123","authenticated":"true"', TEST_SESSION_ID);
+        List<Object> logs = new List<Object>();
+        for (
+            String value : new List<String>{
+                '"00000000001","authenticated":"true"',
+                '"00000000001", "authenticated" : "true"'
+            }
+        ) {
+            logs.add(
+                new Map<String, Object>{ 'puzzel__SessionId__c' => TEST_SESSION_ID, 'puzzel__CaseId__c' => value }
+            );
+        }
+        MOCK_ENQUIRY_LOG = JSON.serialize(logs);
+
+        Test.startTest();
+        Boolean response = getAuthenticationStatus(callCase.Id);
+        Test.stopTest();
+
+        Assert.isTrue(response);
+        Assert.areEqual(0, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testMatchingUnauthenticatedLogsUseEffectiveBoolean() {
+        Case callCase = makeCallCase();
+        List<Object> logs = new List<Object>{
+            new Map<String, Object>{
+                'puzzel__SessionId__c' => TEST_SESSION_ID,
+                'puzzel__CaseId__c' => '"00000000001","authenticated":"false"'
+            },
+            new Map<String, Object>{ 'puzzel__SessionId__c' => TEST_SESSION_ID, 'puzzel__CaseId__c' => '00000000001' }
+        };
+        MOCK_ENQUIRY_LOG = JSON.serialize(logs);
+
+        Test.startTest();
+        Boolean personResponse = getAuthenticationStatus(callCase.Id);
+        logs.add(new Map<String, Object>{ 'puzzel__SessionId__c' => TEST_SESSION_ID });
+        MOCK_ENQUIRY_LOG = JSON.serialize(logs);
+        Boolean missingLookupResponse = getAuthenticationStatus(callCase.Id);
+        Test.stopTest();
+
+        Assert.isFalse(personResponse);
+        Assert.isFalse(missingLookupResponse);
+        Assert.areEqual(1, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testLaterConflictingLogDoesNotAuthenticate() {
+        Case callCase = makeCallCase();
+        MOCK_ENQUIRY_LOG = JSON.serialize(
+            new List<Object>{
+                new Map<String, Object>{
+                    'puzzel__SessionId__c' => TEST_SESSION_ID,
+                    'puzzel__CaseId__c' => '"00000000001","authenticated":"false"'
+                },
+                new Map<String, Object>{
+                    'puzzel__SessionId__c' => TEST_SESSION_ID,
+                    'puzzel__CaseId__c' => '"00000000001","authenticated":"false"'
+                },
+                new Map<String, Object>{
+                    'puzzel__SessionId__c' => TEST_SESSION_ID,
+                    'puzzel__CaseId__c' => '"00000000001","authenticated":"true"'
+                }
+            }
+        );
+
+        Test.startTest();
+        Boolean response = getAuthenticationStatus(callCase.Id);
+        Test.stopTest();
+
+        Assert.isFalse(response);
+        Assert.areEqual(1, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testMissingFnrDoesNotAuthenticate() {
+        Case callCase = makeCallCase();
+        setAuthenticationLog('"00000000001","authenticated":"true"', TEST_SESSION_ID);
         List<Object> logs = (List<Object>) JSON.deserializeUntyped(MOCK_ENQUIRY_LOG);
         logs.add(new Map<String, Object>{ 'puzzel__SessionId__c' => TEST_SESSION_ID });
         MOCK_ENQUIRY_LOG = JSON.serialize(logs);
 
         Test.startTest();
-        Map<String, Boolean> response = getAuthenticationStatus(callCase.Id);
+        Boolean response = getAuthenticationStatus(callCase.Id);
         Test.stopTest();
 
-        Assert.isFalse(response.get('isAuthenticated'));
-        Assert.isFalse(response.get('shouldRetry'));
-        Assert.isFalse(response.get('showUnverified'));
+        Assert.isFalse(response);
+        Assert.areEqual(1, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
     }
 
-    private static Map<String, Boolean> getAuthenticationStatus(Id caseId) {
-        Map<String, Boolean> response;
+    @IsTest
+    static void testEveryLogMustMatchTheLinkedPerson() {
+        Case callCase = makeCallCase();
+
+        Test.startTest();
+        for (String status : new List<String>{ 'true', 'false' }) {
+            MOCK_ENQUIRY_LOG = JSON.serialize(
+                new List<Object>{
+                    new Map<String, Object>{
+                        'puzzel__SessionId__c' => TEST_SESSION_ID,
+                        'puzzel__CaseId__c' => '"00000000001","authenticated":"' +
+                        status +
+                        '"'
+                    },
+                    new Map<String, Object>{
+                        'puzzel__SessionId__c' => TEST_SESSION_ID,
+                        'puzzel__CaseId__c' => '"00000000002","authenticated":"' +
+                        status +
+                        '"'
+                    }
+                }
+            );
+            Assert.isFalse(getAuthenticationStatus(callCase.Id));
+        }
+        Test.stopTest();
+
+        Assert.areEqual(2, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testFnrMismatchAfterConflictingAuthenticationIsLogged() {
+        Case callCase = makeCallCase();
+        List<Object> logs = new List<Object>();
+        for (
+            String value : new List<String>{
+                '"00000000001","authenticated":"true"',
+                '"00000000001","authenticated":"false"',
+                '"00000000002","authenticated":"true"'
+            }
+        ) {
+            logs.add(
+                new Map<String, Object>{ 'puzzel__SessionId__c' => TEST_SESSION_ID, 'puzzel__CaseId__c' => value }
+            );
+        }
+        MOCK_ENQUIRY_LOG = JSON.serialize(logs);
+
+        Test.startTest();
+        Boolean response = getAuthenticationStatus(callCase.Id);
+        Test.stopTest();
+
+        Assert.isFalse(response);
+        Assert.areEqual(1, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    @IsTest
+    static void testAuthenticationRequiresLinkedPerson() {
+        Case callCase = makeCallCase();
+        update new Account(Id = callCase.AccountId, CRM_Person__c = null);
+        setAuthenticationLog('"00000000001","authenticated":"true"', TEST_SESSION_ID);
+
+        Test.startTest();
+        Boolean response = getAuthenticationStatus(callCase.Id);
+        Test.stopTest();
+
+        Assert.isFalse(response);
+        Assert.areEqual(1, [SELECT COUNT() FROM Application_Log__c WHERE Category__c = 'CallFlowController']);
+    }
+
+    private static Boolean getAuthenticationStatus(Id caseId) {
+        Boolean response;
         System.runAs(new User(Id = UserInfo.getUserId())) {
             response = NKS_CallAuthenticationController.getCallAuthenticationStatus(caseId);
         }
@@ -503,7 +656,9 @@ public class NKS_CallFlowController_Test {
     }
 
     private static Case makeCallCase() {
-        Account account = new Account(Name = 'BankID call test');
+        Person__c person = new Person__c(Name = '00000000001');
+        insert person;
+        Account account = new Account(Name = 'BankID call test', CRM_Person__c = person.Id);
         insert account;
         Case callCase = new Case(AccountId = account.Id, Origin = 'Phone', NKS_Puzzel_Session_Id__c = TEST_SESSION_ID);
         insert as system callCase;

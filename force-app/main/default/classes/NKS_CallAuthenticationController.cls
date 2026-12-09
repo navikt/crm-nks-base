@@ -1,17 +1,12 @@
 public with sharing class NKS_CallAuthenticationController {
     @AuraEnabled
-    public static Map<String, Boolean> getCallAuthenticationStatus(Id caseId) {
-        Map<String, Boolean> response = new Map<String, Boolean>{
-            'isAuthenticated' => false,
-            'showUnverified' => false,
-            'shouldRetry' => false
-        };
+    public static Boolean getCallAuthenticationStatus(Id caseId) {
         if (caseId == null) {
             throw new AuraHandledException('A call case ID is required.');
         }
 
         List<Case> cases = [
-            SELECT AccountId, Origin, NKS_Puzzel_Session_Id__c
+            SELECT AccountId, Account.CRM_Person__r.Name, Origin, NKS_Puzzel_Session_Id__c
             FROM Case
             WHERE Id = :caseId
             WITH USER_MODE
@@ -25,10 +20,11 @@ public with sharing class NKS_CallAuthenticationController {
             callCase.AccountId == null ||
             String.isBlank(callCase.NKS_Puzzel_Session_Id__c)
         ) {
-            return response;
+            return false;
         }
 
         if (NKS_PuzzelCallData.getEnquiryLogObject() == null && !Test.isRunningTest()) {
+            logError('Puzzel EnquiryLog is not available', caseId);
             throw new AuraHandledException('Puzzel EnquiryLog is not available.');
         }
 
@@ -41,24 +37,39 @@ public with sharing class NKS_CallAuthenticationController {
                 matchingLogs.add(log);
             }
         }
-        if (matchingLogs.size() > 1) {
-            LoggerUtility logger = new LoggerUtility('CallFlowController');
-            logger.error('Multiple EnquiryLogs found for call case ' + caseId, null, CRM_ApplicationDomain.Domain.NKS);
-            logger.publish();
-            return response;
+        if (!matchingLogs.isEmpty()) {
+            String personFnr = callCase.Account.CRM_Person__r == null ? null : callCase.Account.CRM_Person__r.Name;
+            Boolean isAuthenticated =
+                NKS_PuzzelCallData.getAuthenticationStatus((String) matchingLogs[0].get('puzzel__CaseId__c')) == 'true';
+            Boolean hasConflictingAuthentication = false;
+            Boolean hasPuzzelError = false;
+            for (Map<String, Object> log : matchingLogs) {
+                String puzzelCaseId = (String) log.get('puzzel__CaseId__c');
+                if (String.isBlank(personFnr) || NKS_PuzzelCallData.normalizeLookupValue(puzzelCaseId) != personFnr) {
+                    logError('EnquiryLog person does not match the linked person', caseId);
+                    return false;
+                }
+                String authenticationStatus = NKS_PuzzelCallData.getAuthenticationStatus(puzzelCaseId);
+                Boolean logIsAuthenticated = authenticationStatus == 'true';
+                hasPuzzelError = hasPuzzelError || authenticationStatus == 'error';
+                hasConflictingAuthentication = hasConflictingAuthentication || logIsAuthenticated != isAuthenticated;
+            }
+            if (hasPuzzelError) {
+                logError('Puzzel reported an authentication error', caseId);
+                return false;
+            }
+            if (hasConflictingAuthentication) {
+                logError('Conflicting EnquiryLog authentication statuses found', caseId);
+                return false;
+            }
+            return isAuthenticated;
         }
-        if (matchingLogs.size() == 1) {
-            String puzzelCaseId = (String) matchingLogs[0].get('puzzel__CaseId__c');
-            Boolean isAuthenticated = NKS_PuzzelCallData.getAuthenticationStatus(puzzelCaseId) == 'true';
-            response.put('isAuthenticated', isAuthenticated);
-            response.put(
-                'showUnverified',
-                !isAuthenticated &&
-                    puzzelCaseId != null &&
-                    Pattern.matches('[0-9]{11}', NKS_PuzzelCallData.normalizeLookupValue(puzzelCaseId))
-            );
-        }
-        response.put('shouldRetry', !response.get('isAuthenticated'));
-        return response;
+        return false;
+    }
+
+    private static void logError(String message, Id caseId) {
+        LoggerUtility logger = new LoggerUtility('CallFlowController');
+        logger.error(message + ' for call case ' + caseId, null, CRM_ApplicationDomain.Domain.NKS);
+        logger.publish();
     }
 }
