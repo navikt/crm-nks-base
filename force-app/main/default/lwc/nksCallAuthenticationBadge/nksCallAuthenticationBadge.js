@@ -1,7 +1,7 @@
 import { LightningElement, api, wire } from 'lwc';
 import { getRecord } from 'lightning/uiRecordApi';
-import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { isEmpEnabled, onError, subscribe, unsubscribe } from 'lightning/empApi';
+import LoggerUtility from 'c/loggerUtility';
 import getCallAuthenticationStatus from '@salesforce/apex/NKS_CallAuthenticationController.getCallAuthenticationStatus';
 import ACCOUNT_FIELD from '@salesforce/schema/Case.AccountId';
 import ORIGIN_FIELD from '@salesforce/schema/Case.Origin';
@@ -13,8 +13,7 @@ const streamingErrorListeners = new Set();
 let streamingErrorHandlerRegistered = false;
 
 export default class NksCallAuthenticationBadge extends LightningElement {
-    isAuthenticated = false;
-    showUnverified = false;
+    _authenticationStatus;
     _recordId;
     _initialAccountId;
     _caseContext;
@@ -29,6 +28,14 @@ export default class NksCallAuthenticationBadge extends LightningElement {
     _lookupVersion;
     _refreshQueued = false;
     _streamingErrorListener;
+
+    get isAuthenticated() {
+        return this._authenticationStatus === true;
+    }
+
+    get showUnverified() {
+        return this._authenticationStatus === false;
+    }
 
     @api
     get recordId() {
@@ -83,7 +90,7 @@ export default class NksCallAuthenticationBadge extends LightningElement {
             this._caseContext = null;
             this._canCheck = false;
             this.clearSubscription();
-            this.showError(error, 'Kunne ikke hente henvendelsen. BankID-status kan derfor ikke vises.');
+            this.handleLookupError(error, 'Unable to retrieve the call case.');
         } else if (data && data.id === this.recordId) {
             const accountId = data.fields.AccountId.value;
             const sessionId = data.fields.NKS_Puzzel_Session_Id__c.value;
@@ -125,14 +132,12 @@ export default class NksCallAuthenticationBadge extends LightningElement {
                 return;
             }
             this._hasLookupError = false;
-            this.isAuthenticated = result.isAuthenticated === true;
-            this.showUnverified = !this.isAuthenticated && result.showUnverified === true;
+            this._authenticationStatus = !this._hasStreamingError && result === true;
         } catch (error) {
             if (this.isConnected && requestVersion === this._requestVersion) {
-                this.isAuthenticated = false;
-                this.showUnverified = false;
+                this._authenticationStatus = false;
                 if (!this._hasLookupError) {
-                    this.showError(error);
+                    this.handleLookupError(error);
                     this._hasLookupError = true;
                 }
             }
@@ -192,9 +197,9 @@ export default class NksCallAuthenticationBadge extends LightningElement {
     stopListening(subscription) {
         return unsubscribe(subscription, (result) => {
             if (!result.successful) {
-                console.error('Unable to unsubscribe from call authentication changes:', result);
+                this.logError(result, 'Unable to unsubscribe from call authentication changes.');
             }
-        }).catch((error) => console.error('Unable to unsubscribe from call authentication changes:', error));
+        }).catch((error) => this.logError(error, 'Unable to unsubscribe from call authentication changes.'));
     }
 
     clearSubscription() {
@@ -208,15 +213,9 @@ export default class NksCallAuthenticationBadge extends LightningElement {
     }
 
     showStreamingError(error) {
+        this._authenticationStatus = false;
         if (!this._hasStreamingError) {
-            console.error('Unable to receive call authentication changes:', error);
-            this.dispatchEvent(
-                new ShowToastEvent({
-                    title: 'Automatisk BankID-oppdatering er utilgjengelig',
-                    message: 'BankID-status kan være utdatert fordi sanntidsforbindelsen er utilgjengelig.',
-                    variant: 'warning'
-                })
-            );
+            this.logError(error, 'Unable to receive call authentication changes.');
         }
         this._hasStreamingError = true;
     }
@@ -226,18 +225,16 @@ export default class NksCallAuthenticationBadge extends LightningElement {
         this._lookupVersion = null;
         this._refreshQueued = false;
         this._hasLookupError = false;
-        this.isAuthenticated = false;
-        this.showUnverified = false;
+        this._authenticationStatus = undefined;
     }
 
-    showError(error, message = 'BankID-status kunne ikke hentes.') {
-        console.error('Unable to retrieve call authentication status:', error);
-        this.dispatchEvent(
-            new ShowToastEvent({
-                title: 'Kunne ikke hente BankID-status',
-                message,
-                variant: 'error'
-            })
-        );
+    handleLookupError(error, message = 'Unable to retrieve call authentication status.') {
+        this._authenticationStatus = false;
+        this.logError(error, message);
+    }
+
+    logError(error, message) {
+        console.error(message, error);
+        LoggerUtility.logError('NKS', 'CallAuthentication', error, message, this.recordId);
     }
 }
