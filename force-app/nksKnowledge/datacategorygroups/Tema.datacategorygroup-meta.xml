@@ -112,10 +112,6 @@
                 <name>Generell</name>
             </dataCategory>
             <dataCategory>
-                <label>Innsyn</label>
-                <name>Innsyn</name>
-            </dataCategory>
-            <dataCategory>
                 <label>Klage og anke</label>
                 <name>KlageogAnke</name>
             </dataCategory>
@@ -165,6 +161,10 @@
             </dataCategory>
             <label>Helse</label>
             <name>Helse</name>
+        </dataCategory>
+        <dataCategory>
+            <label>Innsyn</label>
+            <name>Innsyn</name>
         </dataCategory>
         <dataCategory>
             <dataCategory>
