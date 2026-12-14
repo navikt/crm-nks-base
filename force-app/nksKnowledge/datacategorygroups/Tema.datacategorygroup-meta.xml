@@ -163,6 +163,10 @@
             <name>Helse</name>
         </dataCategory>
         <dataCategory>
+            <label>Innsyn</label>
+            <name>Innsyn</name>
+        </dataCategory>
+        <dataCategory>
             <dataCategory>
                 <label>Medlemskap</label>
                 <name>Medlemskap</name>
